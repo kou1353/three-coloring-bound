@@ -1,0 +1,7 @@
+name = "ColorBound"
+version = "1.0.0"
+defaultTargets = ["ColorBound"]
+
+[[lean_lib]]
+name = "ColorBound"
+roots = ["ColorBound", "MatchedRoots", "RuleAudit"]
