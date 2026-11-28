@@ -1,0 +1,641 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[a4paper,margin=22mm]{geometry}
+\usepackage{mathptmx}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage{hyperref}
+
+\definecolor{primary}{RGB}{24,62,115}
+\definecolor{accent}{RGB}{165,42,42}
+\definecolor{softbg}{RGB}{243,246,250}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=primary,
+  citecolor=primary,
+  urlcolor=primary,
+  pdftitle={Deterministic 3-Coloring in O*(1.32025^n)},
+  pdfauthor={kou1353}
+}
+
+\setlength{\parskip}{5pt plus 2pt minus 1pt}
+\setlength{\parindent}{0pt}
+
+\theoremstyle{plain}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{remark}[theorem]{Remark}
+
+\newcommand{\Ostar}{O^*}
+\newcommand{\degG}{\operatorname{deg}}
+\newcommand{\dist}{\operatorname{dist}}
+\newcommand{\tw}{\operatorname{tw}}
+\newcommand{\pw}{\operatorname{pw}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\Var}{\operatorname{Var}}
+
+\newcommand{\takeaway}[2]{%
+  \vspace{6pt}\noindent\colorbox{softbg}{%
+    \parbox{\dimexpr\linewidth-2\fboxsep\relax}{%
+      \vspace{4pt}\textbf{\color{primary}#1:}\hspace{0.5em}#2\vspace{4pt}%
+    }%
+  }\vspace{6pt}%
+}
+
+\title{\textbf{Deterministic 3-Coloring in $\Ostar(1.32025^n)$ Time}}
+\author{kou1353\\
+\small \url{https://github.com/kou1353/three-coloring-bound}}
+\date{November 28, 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We prove that proper $3$-colorability of an $n$-vertex undirected graph can be decided, and a proper $3$-coloring constructed whenever one exists, deterministically in $\Ostar((5281/4000)^n) = \Ostar(1.32025^n)$ time. This strictly improves upon the published deterministic bound $\Ostar(1.3289^n)$ of Beigel and Eppstein (2005), the preprint bound $\Ostar(1.3217^n)$ of Meijer (2023), and the recent deterministic bound $\Ostar(1.3204^n)$ of Yamano and Shibuya (November 2026), whose unrounded linear-programming optimum we certify to lie strictly in $(1.32034, 1.32035)$.
+
+The improvement arises from a joint enumeration bound for matched leaves in a normalized bushy forest. A matched leaf pair admits $2$ valid ordered colorings when its two tree parents share a color and $3$ when they differ. Ordering the $4$-leaf star (``special'') roots and assigning each matched edge incident to a special tree to its last special root in the order allows each special root's color to be counted jointly with its $k \le 4$ assigned edges, yielding a local upper bound $A_k = 2 \cdot 3^k + 2^k$. At $k=4$ this reduces the worst-case enumeration count from $3 \cdot 3^4 = 243$ to $178$, and the exact fourth-root inequality $A_k^4 \cdot 243^k \le (3^{1+k})^4 \cdot 178^k$ propagates the multiplicative saving $H_0 = 178/243$ across all special roots into \emph{both} width-decomposition terminal branches.
+
+To make the entire bound unconditional and self-contained, we provide: (i) an exact rational linear-programming dual certificate with zero floating-point dependencies, (ii) a constructive deterministic $D_3/6 + O(1)$ treewidth decomposition via correlated distance-kernel cuts and the method of conditional expectations, and (iii) an explicit $(3,2)$-CSP solver running in $\Ostar((2729/2000)^n)$ time that replaces the invalid $(1,6,7)$ recurrence in the 2000 Beigel--Eppstein preprint with a verified diamond split $(44,126,147,147)$. All exact rational inequalities, LP dual identities, and $43$ CSP branching budgets are independently verified in Python and formalized in Lean~4.24.0 ($36$ theorems, zero \texttt{sorry}, standard axioms only).
+\end{abstract}
+
+\section{Introduction}
+
+The $3$-Coloring problem asks whether the vertices of a finite undirected graph $G = (V,E)$ on $n = |V|$ vertices can be assigned colors from $\{0,1,2\}$ such that every edge has endpoints of distinct colors. As one of Karp's original NP-complete problems, $3$-Coloring is a canonical benchmark for exact exponential-time algorithms, where running times are written $\Ostar(c^n)$ suppressing factors polynomial in $n$.
+
+\subsection{Prior Bounds and Main Result}
+
+Early improvements over trivial enumeration culminated in Schiermeyer's $\Ostar(1.415^n)$ algorithm~\cite{Schiermeyer1993} and the landmark $\Ostar(1.3289^n)$ deterministic algorithm of Beigel and Eppstein~\cite{BeigelEppstein2005}, which combined a $(3,2)$-CSP solver of running time $\Ostar(1.36444^n)$ with a maximal bushy forest decomposition. After nearly two decades, Meijer~\cite{Meijer2023} refined the bushy forest analysis to $\Ostar(1.3217^n)$, and Yamano and Shibuya~\cite{YamanoShibuya2026} introduced a three-way balance between $(3,2)$-CSP and two treewidth/pathwidth dynamic-programming strategies, obtaining deterministic time $\Ostar(1.3204^n)$ (and randomized time $\Ostar(1.3159^n)$).
+
+\begin{table}[!htbp]
+\centering
+\caption{Progression of deterministic exact exponential-time upper bounds for $3$-Coloring on $n$-vertex graphs.}
+\label{tab:history}
+\begin{tabularx}{\linewidth}{l l X}
+\toprule
+Deterministic Bound & Reference & Key Technique \\
+\midrule
+$\Ostar(1.415^n)$ & Schiermeyer (1993)~\cite{Schiermeyer1993} & Local reductions and branching \\
+$\Ostar(1.3289^n)$ & Beigel \& Eppstein (2005)~\cite{BeigelEppstein2005} & $(3,2)$-CSP solver + maximal bushy forest \\
+$\Ostar(1.3217^n)$ & Meijer (2023)~\cite{Meijer2023} & Refined chromatic/bushy forest accounting \\
+$\Ostar(1.3204^n)$ & Yamano \& Shibuya (2026)~\cite{YamanoShibuya2026} & Bushy forest + pathwidth DP + CSP LP (unrounded opt.\ in $(1.32034,1.32035)$) \\
+\textbf{$\Ostar(1.32025^n)$} & \textbf{This paper} & \textbf{Joint matched-leaf / special-root counting ($243 \to 178$) + exact dual certificate} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{theorem}[Main Theorem]\label{thm:main}
+For every finite undirected graph $G$ on $n$ vertices, proper $3$-colorability can be decided deterministically in $\Ostar((5281/4000)^n) = \Ostar(1.32025^n)$ time. Moreover, when $G$ is $3$-colorable, a proper $3$-coloring can be constructed deterministically within the same $\Ostar(1.32025^n)$ time bound.
+\end{theorem}
+
+Throughout the paper, loops cause immediate rejection and parallel edges are coalesced. All asymptotic constants in our analysis are absolute, including the large universal constants arising from the deterministic width construction in Section~\ref{sec:width}.
+
+\subsection{Technical Overview}
+
+After eliminating vertices of degree at most $2$ and cycles induced by degree-$3$ vertices (Section~\ref{sec:preprocessing}), we construct a normalized bushy forest $F$ in which every internal vertex has tree degree at least $4$, and every degree-$3$ vertex of the residual graph $H = G - V(F)$ that touches a forest leaf must touch a leaf of a \emph{special} tree (a $4$-leaf star). Let $p, q, r$ count roots, non-root internal vertices, and leaves of $F$, and let $m$ be the size of a greedy maximal matching $M$ in the subgraph induced by the leaves $R$.
+
+In the framework of Yamano and Shibuya~\cite{YamanoShibuya2026}, two of the three terminal strategies first enumerate internal forest colorings ($I = 3^p 2^q$) and colorings of matched leaf pairs ($3^m$ naively), then solve the remaining graph by bounded-treewidth dynamic programming. Our key observation is that a matched leaf pair $(u,v) \in M$ whose tree parents have fixed colors $a,b \in \{0,1,2\}$ admits only
+\[
+f(a,b) = \begin{cases} 2 & \text{if } a = b,\\ 3 & \text{if } a \neq b \end{cases}
+\]
+valid ordered colorings, because removing equal pairs from the four list pairs $(\{0,1,2\}\setminus\{a\}) \times (\{0,1,2\}\setminus\{b\})$ leaves $2$ pairs when $a=b$ and $3$ pairs when $a\neq b$.
+
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}[
+  root/.style={circle,draw=primary,fill=primary!15,thick,minimum size=22pt,inner sep=1pt,font=\small\bfseries},
+  leaf/.style={circle,draw=black!80,fill=white,thick,minimum size=18pt,inner sep=1pt,font=\footnotesize},
+  parent/.style={circle,draw=accent,fill=accent!12,thick,minimum size=20pt,inner sep=1pt,font=\footnotesize\bfseries},
+  treeedge/.style={thick,black!75},
+  matched/.style={very thick,accent,dashed}
+]
+  \node[root] (r) at (0,0) {$r$};
+  \node[leaf] (l1) at (-2.7,-1.4) {$\ell_1$};
+  \node[leaf] (l2) at (-0.9,-1.4) {$\ell_2$};
+  \node[leaf] (l3) at (0.9,-1.4) {$\ell_3$};
+  \node[leaf] (l4) at (2.7,-1.4) {$\ell_4$};
+  \foreach \x in {l1,l2,l3,l4} {\draw[treeedge] (r) -- (\x);}
+
+  \node[leaf] (m1) at (-2.7,-2.7) {$\ell'_1$};
+  \node[leaf] (m2) at (-0.9,-2.7) {$\ell'_2$};
+  \node[leaf] (m3) at (0.9,-2.7) {$\ell'_3$};
+  \node[leaf] (m4) at (2.7,-2.7) {$\ell'_4$};
+  \foreach \i in {1,2,3,4} {\draw[matched] (l\i) -- (m\i);}
+
+  \node[parent] (p1) at (-2.7,-3.9) {$p_1$};
+  \node[parent] (p2) at (-0.9,-3.9) {$p_2$};
+  \node[parent] (p3) at (0.9,-3.9) {$p_3$};
+  \node[parent] (p4) at (2.7,-3.9) {$p_4$};
+  \foreach \i in {1,2,3,4} {\draw[treeedge] (m\i) -- (p\i);}
+
+  \node[align=left,font=\footnotesize,anchor=west] at (3.6,-1.9) {%
+    \textbf{Earlier parents $p_1,\dots,p_4$ fixed}\\[3pt]
+    Each matched edge $(\ell_i,\ell'_i)$:\\
+    $\bullet\; f(a,b)=2$ if $\mathrm{col}(r)=\mathrm{col}(p_i)$\\
+    $\bullet\; f(a,b)=3$ if $\mathrm{col}(r)\neq\mathrm{col}(p_i)$\\[4pt]
+    Naive bound: $3 \cdot 3^4 = 243$\\
+    Joint sum: $\sum_{a=0}^2 \prod_{i=1}^4 f(a,b_i)$\\
+    Worst case $(4,0,0)$: $2^4 + 3^4 + 3^4 = \mathbf{178}$
+  };
+\end{tikzpicture}
+\caption{Joint enumeration of a $4$-leaf special root $r$ with $k=4$ matched edges assigned to it. Assigning each edge of $E_*$ to its last special root in a fixed enumeration order ensures all opposing parents $p_i$ are already colored when $r$ is processed.}
+\label{fig:matched-star}
+\end{figure}
+
+By fixing all nonspecial internal vertices first, ordering the $p_*$ special roots arbitrarily, and assigning each matched edge $e \in E_*$ (having at least one endpoint on a special tree) to its \emph{last} special root in the order, every opposing parent is already colored when that root is reached (Figure~\ref{fig:matched-star}). A root assigned $k \le 4$ edges contributes at most $A_k = 2 \cdot 3^k + 2^k$ choices, and for all $k \in \{0,1,2,3,4\}$ we have $A_k^4 \cdot 243^k \le (3^{1+k})^4 \cdot 178^k$. Backward induction yields the global enumeration bound
+\[
+J = I \cdot 3^m \cdot H_0^{(d/2 - r + 2m)/8}, \qquad H_0 = \frac{178}{243}.
+\]
+Even with an elementary $c/40$ packing exponent (weaker than the $19c/660$ exponent of~\cite{YamanoShibuya2026}) and a slightly looser self-contained CSP base $L = 2729/2000 = 1.3645$, this single structural saving pushes the exact LP optimum strictly below $5281/4000 = 1.32025$.
+
+\takeaway{Verification Scope}{All exact rational LP dual identities, logarithmic enclosures, preprocessing budgets, the $43$ CSP branching budgets, the matched-root product theorem, binary projection, and $8$-cycle capacity are formally verified in Lean~4.24.0 ($36$ theorems, zero \texttt{sorry}, standard axioms only) and cross-checked by a zero-dependency Python verifier (\texttt{verify\_bounds.py}). The full graph, width-decomposition, and $(3,2)$-CSP case analyses are proved in Sections~\ref{sec:preprocessing}--\ref{sec:csp} and audited by exhaustive small-instance tests.}
+
+\section{Preprocessing: Low-Degree and Cubic-Cycle Elimination}\label{sec:preprocessing}
+
+Let $C = 5281/4000$. Preprocessing exhaustively applies the following two reductions until neither applies.
+
+First, delete any vertex $v$ of degree at most $2$. Any proper $3$-coloring of $G - v$ extends to $v$ by assigning a color unused by its at most two neighbors, so $G$ is $3$-colorable if and only if $G - v$ is.
+
+Second, assume $\delta(G) \ge 3$ and search for a cycle in the subgraph induced by the degree-$3$ vertices of $G$. To find a shortest such cycle in polynomial time, temporarily omit each edge $e = uv$ of that induced subgraph in turn, run breadth-first search for a shortest $u$--$v$ path in the remaining induced subgraph, and minimize the resulting cycle length $k$. A shortest cycle $Z = (v_1, v_2, \dots, v_k)$ is chordless. Since every $v_i$ has degree $3$ in $G$ and degree $2$ in $Z$, each $v_i$ has a unique neighbor $w_i \in V(G) \setminus V(Z)$ (the vertices $w_i$ need not be distinct).
+
+\begin{lemma}[Cubic-Cycle Extension Criterion]\label{lem:cycle-ext}
+Fix a proper $3$-coloring $\chi$ of $G - V(Z)$. Then $\chi$ extends to a proper $3$-coloring of $G$ if and only if either $k$ is even, or $k$ is odd and the exterior colors $(\chi(w_1), \dots, \chi(w_k))$ are not all equal.
+\end{lemma}
+
+\begin{proof}
+If $\chi(w_1) = \dots = \chi(w_k) = \gamma$, then $Z$ must be properly $2$-colored using $\{0,1,2\}\setminus\{\gamma\}$, which is possible if and only if $k$ is even.
+
+Conversely, suppose two cyclically consecutive exterior colors differ; by relabeling, assume $\chi(w_1) \neq \chi(w_2)$. Assign $v_2$ the color $\chi(w_1)$, which is valid because $\chi(w_1) \neq \chi(w_2)$. Proceed around the cycle coloring $v_3, \dots, v_k$ in order: each $v_i$ ($3 \le i \le k$) has only two already colored neighbors ($v_{i-1}$ and $w_i$), leaving at least one available color. Finally, $v_1$ has three colored neighbors $v_2, w_1, v_k$, but $v_2$ and $w_1$ share the same color $\chi(w_1)$, so at most two colors are forbidden at $v_1$ and a valid color remains.
+\end{proof}
+
+By Lemma~\ref{lem:cycle-ext}, if $k$ is even we simply delete $V(Z)$ (a single child with vertex drop $k \ge 4$). If $k$ is odd, let $u_1, u_2, \dots, u_h$ ($1 \le h \le k$) be the \emph{distinct} vertices in $\{w_1, \dots, w_k\}$ listed in any order. A coloring of $G - V(Z)$ fails to be constant on $\{u_1,\dots,u_h\}$ if and only if there is a unique first index $j \in \{2, \dots, h\}$ such that $\chi(u_1) = \dots = \chi(u_{j-1}) \neq \chi(u_j)$. Accordingly, for each $j \in \{2, \dots, h\}$ we form a child instance by deleting $V(Z)$, identifying $\{u_1, \dots, u_{j-1}\}$ into a single representative vertex (coalescing parallel edges and rejecting immediately if a loop is created), and adding an edge between that representative and $u_j$. If $h = 1$, zero children are produced and the branch rejects.
+
+\begin{lemma}[Preprocessing Branching Budgets]\label{lem:preproc-budget}
+For $C = 5281/4000$, every preprocessing step preserves $3$-colorability and satisfies $\sum_i C^{-\Delta_i} \le 1$, where $\Delta_i \ge 1$ is the number of vertices removed in the $i$th surviving child.
+\end{lemma}
+
+\begin{proof}
+Deleting a degree-$\le 2$ vertex or an even cubic cycle produces one child with $\Delta \ge 1$, giving $C^{-\Delta} \le 1$. For an odd cubic cycle of length $k$ with $h \le k$ distinct exterior neighbors, child $j \in \{2,\dots,h\}$ deletes $k$ cycle vertices and merges $j-1$ exterior vertices into one (removing $j-2$ vertices), yielding vertex drop $\Delta_j = k + j - 2$. Thus the drops are a subset of $\{k, k+1, \dots, 2k-2\}$.
+\begin{itemize}
+  \item For $k=3$: drops are at most $(3,4)$, and $C^{-3} + C^{-4} < 0.764 < 1$.
+  \item For $k=5$: drops are at most $(5,6,7,8)$, and $\sum_{i=5}^8 C^{-i} < 0.742 < 1$.
+  \item For $k \ge 7$: $\sum_{i=k}^{2k-2} C^{-i} < \sum_{i=7}^{\infty} C^{-i} = \frac{C^{-7}}{1 - C^{-1}} < 0.587 < 1$.
+\end{itemize}
+All three inequalities are verified by exact integer cross-multiplication in \texttt{verify\_bounds.py} and in Lean~4 (\texttt{ColorBound.cycleBudgets}, \texttt{ColorBound.longCycleBudget}). Since every step strictly reduces $n$, the preprocessing tree has depth at most $n$ and $\sum_{\text{leaves}} C^{n_{\text{leaf}}} \le C^n$.
+\end{proof}
+
+\section{Normalized Bushy Forest and Residual Parameters}\label{sec:forest}
+
+Assume $G$ is reduced under Section~\ref{sec:preprocessing}, so $\delta(G) \ge 3$ and the subgraph induced by all degree-$3$ vertices of $G$ is a forest. We construct a forest $F$ embedded as a subgraph of $G$ (not necessarily induced) in which every internal vertex has tree degree at least $4$. Call a tree in $F$ \emph{special} if it is a $4$-leaf star (one internal vertex and four leaves).
+
+\paragraph{Greedy extension.} Starting from the empty forest, repeatedly apply any applicable move:
+\begin{enumerate}
+  \item Attach any vertex outside $F$ that is adjacent to an internal vertex of $F$ as a new leaf of that internal vertex.
+  \item Promote a leaf of $F$ that has at least $3$ neighbors outside $F$ by attaching all of those outside neighbors as its children (its tree degree increases from $1$ to at least $4$).
+  \item Start a new tree centered at any vertex outside $F$ having at least $4$ neighbors outside $F$, attaching all of those outside neighbors as leaves.
+\end{enumerate}
+
+\paragraph{Normalization exchange.} Once no greedy move applies, if there exists a vertex $v$ outside $F$ with exactly $3$ neighbors outside $F$ that is adjacent to a leaf $u$ of a \emph{nonspecial} tree $\tau \in F$, replace $\tau$ as follows:
+\begin{itemize}
+  \item If $\tau$ has a single internal vertex (hence at least $5$ leaves, as $\tau$ is nonspecial), remove $u$ from $\tau$ (leaving a valid star with at least $4$ leaves).
+  \item If $\tau$ has at least $2$ internal vertices, choose an internal vertex $x \neq \mathrm{parent}_\tau(u)$, replace $\tau$ with the star centered at $x$ on all of its tree neighbors in $\tau$ (which is disjoint from $u$ and has at least $4$ leaves), and release all remaining vertices of $\tau$ back outside $F$.
+\end{itemize}
+In both cases, add the disjoint $4$-leaf star centered at $v$ on $\{u\}$ together with its $3$ outside neighbors, and re-run greedy extension.
+
+\begin{lemma}[Polynomial Termination]\label{lem:forest-term}
+The greedy extension and normalization exchange procedure terminates in polynomial time and outputs a valid embedded bushy forest $F$.
+\end{lemma}
+
+\begin{proof}
+Every greedy move strictly increases $|V(F)| \le n$ without decreasing the number of trees in $F$. Every normalization exchange strictly increases the number of vertex-disjoint trees in $F$ by $1$. Since each tree has at least $5$ vertices, the number of trees is at most $n/5$, so at most $n/5$ exchanges occur and at most $O(n^2)$ greedy moves occur overall. Each search takes polynomial time.
+\end{proof}
+
+Choose one internal root per tree of $F$. Define the following vertex sets and counts:
+\begin{itemize}
+  \item $p$: number of roots (trees in $F$); $q$: number of non-root internal vertices; $R$: set of leaves of $F$, with $r = |R|$.
+  \item $H = G - V(F)$: the residual graph outside $F$.
+  \item $S \subseteq V(H)$: vertices of $H$ having at least one neighbor in $R$, with $s = |S|$; $T = V(H) \setminus S$, with $t = |T|$.
+  \item $D \subseteq S$: vertices of $S$ having degree $3$ in $H$, with $d = |D|$.
+  \item $c$: maximum number of degree-$3$ vertices of $H$ contained in a single connected component of $H$ ($c = 0$ if $H$ is empty).
+  \item $M$: a greedy maximal matching of the induced subgraph $G[R]$, with $m = |M|$.
+\end{itemize}
+
+\begin{lemma}[Structural Inequalities]\label{lem:struct}
+The nonnegative integer vector $x = (p,q,r,s,t,d,c,m)$ satisfies
+\begin{align}
+  p + q + r + s + t &= n, \label{eq:sum-n}\\
+  d \le s,\quad 4p + 2q \le r,\quad s \le 2r,\quad d &\le 8p, \label{eq:struct1}\\
+  t \le 2s + d,\quad c \le d + t,\quad 2m &\le r. \label{eq:struct2}
+\end{align}
+\end{lemma}
+
+\begin{proof}
+Equation~\eqref{eq:sum-n} is the partition of $V(G)$, $d \le s$ follows from $D \subseteq S$, and $2m \le r$ follows from disjointness of edges in $M$. By greedy maximality of $F$: (a) $H$ is subcubic ($\Delta(H) \le 3$), (b) internal vertices of $F$ have no neighbors in $H$, and (c) every leaf in $R$ has at most $2$ neighbors in $H$.
+
+For $4p + 2q \le r$: a tree with $i \ge 1$ internal vertices (each of tree degree $\ge 4$) and $\ell$ leaves satisfies $2(i + \ell - 1) \ge 4i + \ell$, so $\ell \ge 2i + 2$. Summing over all $p$ trees with $\sum i = p + q$ yields $r \ge 2(p+q) + 2p = 4p + 2q$.
+
+For $s \le 2r$: every $v \in S$ touches at least one leaf in $R$, and each leaf in $R$ touches at most $2$ vertices of $H$.
+
+For $d \le 8p$: by termination of the normalization exchange, no vertex in $D$ touches a leaf of a nonspecial tree; hence every $v \in D$ touches a leaf of one of the $p_* \le p$ special trees. There are $4p_*$ special leaves, each with at most $2$ neighbors in $H$, so $d \le 8p_* \le 8p$.
+
+For $t \le 2s + d$: every $v \in T$ has no neighbor in $V(F)$ and $\degG_H(v) \le 3$; since $\delta(G) \ge 3$, every $v \in T$ has degree exactly $3$ in $G$ (and in $H$). By Section~\ref{sec:preprocessing}, $G[T]$ is acyclic, so $|E(G[T])| \le t$. Thus at least $3t - 2t = t$ edges cross between $T$ and $S$. On the $S$-side, vertices in $S \setminus D$ have degree at most $2$ in $H$ and vertices in $D$ have degree $3$, so the degree sum of $S$ in $H$ is at most $2(s-d) + 3d = 2s + d$. Hence $t \le 2s + d$.
+
+Finally, $c \le d + t$ holds because the degree-$3$ vertices of $H$ are precisely $D \cup T$.
+\end{proof}
+
+Coloring the internal vertices of $F$ top-down along tree edges yields at most $I = 3^p 2^q$ valid assignments (discarding assignments violating non-tree edges only lowers the count). Once the internal vertices of $F$ are fixed, every leaf in $R$ has at most $2$ available colors.
+
+\section{Terminal Algorithms and Joint Matched-Leaf Enumeration}\label{sec:terminal}
+
+From the normalized forest $F$, we design three terminal decision algorithms and run them in parallel (interleaving steps until one terminates, avoiding any real-arithmetic comparison at runtime).
+
+\subsection{Distance-Three Packing and the CSP Terminal Algorithm}
+
+\begin{lemma}[Distance-Three Packing Bound]\label{lem:packing}
+In the residual subcubic graph $H$, one can find in polynomial time a set $P_{\mathrm{set}} \subseteq D \cup T$ of degree-$3$ vertices whose closed neighborhoods $N_H[v]$ ($v \in P_{\mathrm{set}}$) are pairwise disjoint and whose cardinality $P = |P_{\mathrm{set}}|$ satisfies
+\[
+P \ge \frac{d + t}{10} + \frac{c}{40} - \frac{1}{4}.
+\]
+\end{lemma}
+
+\begin{proof}
+If $c = 0$, then $d = t = 0$ and $P = 0 \ge -1/4$. Otherwise, select a connected component $H_0$ of $H$ attaining the maximum count $c > 0$ of degree-$3$ vertices. Form a simple auxiliary graph $G_{\mathrm{aux}}$ on the $c$ degree-$3$ vertices of $H_0$ by joining two distinct vertices whenever $H_0$ contains a path between them whose internal vertices all have degree $2$ in $H_0$. Then $G_{\mathrm{aux}}$ is connected and subcubic. Moreover, any two vertices at distance at least $3$ in $G_{\mathrm{aux}}$ have distance at least $3$ in $H_0$ (a path of length $1$ or $2$ in $H_0$ compresses to a walk of length at most $2$ in $G_{\mathrm{aux}}$), so their closed neighborhoods in $H_0$ are disjoint.
+
+Build a packing $X \subseteq V(G_{\mathrm{aux}})$ iteratively: start with one arbitrary vertex $x_1$, whose radius-$2$ ball in $G_{\mathrm{aux}}$ has size at most $1 + 3 + 6 = 10$. While the union $B_2(X)$ of radius-$2$ balls around $X$ does not cover $V(G_{\mathrm{aux}})$, connectedness yields a vertex $x \notin B_2(X)$ adjacent to some vertex in $B_2(X)$, i.e., at exact distance $3$ from $X$. Let $x - y - z - w$ ($w \in X$) be a shortest $3$-edge path. Both $y$ and $z$ lie in $B_2(x) \cap B_2(X)$, so $|B_2(x) \setminus B_2(X)| \le 10 - 2 = 8$. Hence $k = |X|$ choices cover at most $10 + 8(k-1) = 8k + 2$ vertices of $G_{\mathrm{aux}}$, giving $k \ge c/8 - 1/4$.
+
+In all remaining components of $H$, greedily pick a degree-$3$ vertex and delete its radius-$2$ ball (which contains at most $10$ degree-$3$ vertices). This adds at least $(d + t - c)/10$ centers. Summing gives
+\[
+P \ge \frac{c}{8} - \frac{1}{4} + \frac{d + t - c}{10} = \frac{d + t}{10} + \frac{c}{40} - \frac{1}{4}. \qedhere
+\]
+\end{proof}
+
+\begin{proposition}[CSP Terminal Cost]\label{prop:csp-term}
+Using the $(3,2)$-CSP solver of Section~\ref{sec:csp} with base $L = 2729/2000$, $3$-colorability of $G$ can be decided deterministically in time
+\[
+\Ostar\!\left(I \cdot L^{s+t} \cdot \left(\frac{3}{L^4}\right)^{(d+t)/10 + c/40}\right).
+\]
+\end{proposition}
+
+\begin{proof}
+Enumerate all internal forest colorings (at most $I = 3^p 2^q$) and all $3^P$ colorings of the $P$ packed centers from Lemma~\ref{lem:packing}. The $P$ centers and their $3P$ neighbors in $H$ are $4P$ distinct vertices of $H$; each of the $3P$ neighbors and each forest leaf in $R$ now has a list of size at most $2$. Projecting out all variables of domain size at most $2$ (Section~\ref{sec:csp}) leaves a ternary binary-constraint instance on at most $s + t - 4P$ variables, solved in $\Ostar(L^{s+t-4P})$ time. Because $3/L^4 < 1$, substituting the lower bound on $P$ from Lemma~\ref{lem:packing} (absorbing the constant $(3/L^4)^{-1/4}$) yields the stated bound.
+\end{proof}
+
+\subsection{Joint Enumeration of Special Roots and Matched Leaves}
+
+This subsection establishes the main combinatorial improvement of the paper.
+
+\begin{lemma}[Matched-Edge Factor]\label{lem:edge-factor}
+Let $e = uv \in M$ be a matched leaf edge whose tree parents have fixed colors $a,b \in \{0,1,2\}$. Ignoring all constraints other than the tree edges to the parents and the edge $uv$, the number of valid ordered colorings of $(u,v)$ is $f(a,b) = 2$ if $a = b$ and $f(a,b) = 3$ if $a \neq b$.
+\end{lemma}
+
+\begin{proof}
+The permitted lists are $L_u = \{0,1,2\}\setminus\{a\}$ and $L_v = \{0,1,2\}\setminus\{b\}$. Removing equal pairs from $L_u \times L_v$ (which has size $4$) removes $2$ pairs when $L_u = L_v$ ($a=b$) and $1$ pair when $|L_u \cap L_v| = 1$ ($a \neq b$).
+\end{proof}
+
+Let $E_* \subseteq M$ be the set of matched edges having at least one endpoint on a special tree ($4$-leaf star).
+
+\begin{lemma}[Special-Edge Lower Bound]\label{lem:estar}
+We have $2|E_*| \ge d/2 - r + 2m$.
+\end{lemma}
+
+\begin{proof}
+Every vertex in $D$ touches a special leaf, and each special leaf has at most $2$ neighbors in $H$, so at least $d/2$ distinct special leaves exist. At most $r - 2m$ leaves of $R$ are unmatched, leaving at least $d/2 - (r - 2m)$ matched special leaves. Each edge in $E_*$ covers at most $2$ such leaves, giving $2|E_*| \ge d/2 - r + 2m$. (When the right-hand side is negative, the inequality holds trivially since $|E_*| \ge 0$.)
+\end{proof}
+
+Fix an arbitrary valid internal coloring of all \emph{nonspecial} trees (at most $I / 3^{p_*}$ choices, where $p_*$ is the number of special roots). Order the special roots arbitrarily as $r_1, r_2, \dots, r_{p_*}$. Assign each edge $e \in E_*$ to the special root of \emph{largest index} among the special trees incident to $e$. Let $E_j \subseteq E_*$ be the set of edges assigned to $r_j$, and set $k_j = |E_j|$. Since $r_j$ has $4$ leaves and $M$ is a matching, $0 \le k_j \le 4$ and $\sum_{j=1}^{p_*} k_j = |E_*|$.
+
+\begin{lemma}[Local Root Cap]\label{lem:local-cap}
+When $r_j$ is reached in the order $r_1, \dots, r_{p_*}$ after any fixed coloring of the nonspecial internal vertices and earlier special roots $r_1, \dots, r_{j-1}$, the total number of valid joint colorings of $r_j$ and the endpoints of all $k_j$ edges in $E_j$ (respecting only tree edges and matched edges) is at most
+\[
+A_{k_j} \coloneqq 2 \cdot 3^{k_j} + 2^{k_j}.
+\]
+\end{lemma}
+
+\begin{proof}
+For each $e \in E_j$, either both endpoints of $e$ are leaves of $r_j$ (a \emph{sibling edge}), contributing factor $2$ for every color $a \in \{0,1,2\}$ of $r_j$, or the opposing endpoint of $e$ belongs to a tree whose internal parent already has a fixed color $b_e \in \{0,1,2\}$, contributing factor $f(a,b_e) \in \{2,3\}$. Because edges in $E_j$ are vertex-disjoint, the count for a fixed color $a$ of $r_j$ is the product of these $k_j$ factors.
+
+Replacing any sibling edge (factor $2$) by an opposing parent of fixed color (factor $\ge 2$) cannot decrease the sum over $a \in \{0,1,2\}$. Suppose the $k = k_j$ opposing parent colors occur with multiplicities $(m_0, m_1, m_2)$ summing to $k$. Then the sum divided by $3^k$ is
+\[
+\Phi(m_0, m_1, m_2) = \sum_{a=0}^{2} \left(\frac{2}{3}\right)^{m_a}.
+\]
+If $m_a \ge m_b \ge 1$, moving one unit from $m_b$ to $m_a$ changes $\Phi$ by
+\[
+\left(\frac{2}{3}\right)^{m_a+1} + \left(\frac{2}{3}\right)^{m_b-1} - \left(\frac{2}{3}\right)^{m_a} - \left(\frac{2}{3}\right)^{m_b} = \frac{1}{3}\left(\left(\frac{2}{3}\right)^{m_b-1} - \left(\frac{2}{3}\right)^{m_a}\right) \ge 0.
+\]
+Hence $\Phi$ is maximized at $(k,0,0)$, giving total count at most $3^k(2 + (2/3)^k) = 2 \cdot 3^k + 2^k = A_k$. (Both \texttt{verify\_bounds.py} and Lean's \texttt{MatchedRoots.localCap} also verify this by exhausting all $5^4 = 625$ four-slot configurations.)
+\end{proof}
+
+\begin{theorem}[Matched-Leaf Joint Enumeration Bound]\label{thm:matched-enum}
+Setting $H_0 = 178/243$, all valid colorings of the internal vertices of $F$ together with all endpoints of the matching $M$ can be enumerated deterministically with polynomial overhead per choice, and the total number of enumerated assignments is at most
+\[
+J \coloneqq I \cdot 3^m \cdot H_0^{(d/2 - r + 2m)/8}.
+\]
+\end{theorem}
+
+\begin{proof}
+Direct integer arithmetic confirms that for every $k \in \{0,1,2,3,4\}$,
+\begin{equation}\label{eq:Ak-fourth}
+A_k^4 \cdot 243^k \le (3^{1+k})^4 \cdot 178^k,
+\end{equation}
+i.e., $A_k \le 3^{1+k} H_0^{k/4}$, with equality at $k=0$ ($A_0 = 3$) and $k=4$ ($A_4 = 178$); explicitly, $A_1=8$, $A_2=22$, $A_3=62$, and $8^4\cdot 243 = 995{,}328 < 1{,}167{,}858 = 9^4\cdot 178$, $22^4\cdot 243^2 < 27^4\cdot 178^2$, and $62^4\cdot 243^3 < 81^4\cdot 178^3$ (formalized in \texttt{MatchedRoots.capFourth}).
+
+By backward induction from $j = p_*$ down to $j = 1$, because Lemma~\ref{lem:local-cap} bounds the number of extensions at step $j$ by $A_{k_j}$ \emph{uniformly} over every preceding coloring history, the total number of joint colorings of $(r_1,\dots,r_{p_*})$ and all endpoints of $E_*$ for a fixed nonspecial internal coloring is at most
+\[
+\prod_{j=1}^{p_*} A_{k_j} \le \prod_{j=1}^{p_*} 3^{1+k_j} H_0^{k_j/4} = 3^{p_* + |E_*|} H_0^{|E_*|/4}.
+\]
+Multiplying by at most $I/3^{p_*}$ colorings of the nonspecial internal vertices and at most $3^{m - |E_*|}$ colorings of the remaining matching edges $M \setminus E_*$ bounds the total number of assignments by
+\[
+I \cdot 3^m \cdot H_0^{|E_*|/4} \le I \cdot 3^m \cdot H_0^{(d/2 - r + 2m)/8} = J,
+\]
+where the last inequality uses Lemma~\ref{lem:estar} and $H_0 < 1$.
+
+To keep the enumeration overhead polynomial per leaf of the search tree, we enumerate using \emph{only} tree edges of $F$ and matched edges of $M$. Because $F$ is a forest and $M$ consists of disjoint edges on leaves (each admitting at least $2$ valid colorings for any parent colors), every partial choice extends to at least one complete choice; hence the search tree has size at most $O(n J)$. Non-tree and non-matching edges among the fixed vertices are checked in polynomial time at each leaf.
+\end{proof}
+
+\subsection{Two Width-Based Terminal Algorithms}
+
+Let $U \subseteq R$ be the set of unmatched leaves, so $|U| = r - 2m$.
+
+\begin{proposition}[Width-Based Terminal Costs]\label{prop:width-term}
+Given the constructive treewidth bound $\tw(G') \le D_3(G')/6 + O(1)$ of Theorem~\ref{thm:width} (where $D_3(G') = \sum_{v \in V(G')} [\degG_{G'}(v)-2]_+$), $3$-colorability of $G$ can be decided deterministically in each of the following two time bounds:
+\begin{enumerate}
+  \item \textbf{Unmatched leaves retained:} $\Ostar\!\left(J \cdot 3^{(d + t + 2r - 4m)/6}\right)$.
+  \item \textbf{Unmatched leaves colored:} $\Ostar\!\left(J \cdot 2^{r - 2m} \cdot 3^{c/6}\right)$.
+\end{enumerate}
+\end{proposition}
+
+\begin{proof}
+Both algorithms begin by enumerating all at most $J$ valid colorings of the internal vertices of $F$ and the endpoints of $M$ via Theorem~\ref{thm:matched-enum}.
+
+For (1), retain $U$ together with $H$ and run list-$3$-coloring dynamic programming on $G' = G[V(H) \cup U]$. By maximality of $M$, $U$ is an independent set, and each vertex in $U$ has at most $2$ neighbors in $H$; hence $[\degG_{G'}(u)-2]_+ = 0$ for all $u \in U$. Before adding $U$, $D_3(H) = d + t$. Each of the at most $2|U| = 2(r - 2m)$ edges between $U$ and $H$ increases $[\degG(v)-2]_+$ on the $H$-side by at most $1$. Thus $D_3(G') \le d + t + 2(r - 2m)$, and Theorem~\ref{thm:width} gives running time $\Ostar(J \cdot 3^{(d+t+2r-4m)/6})$.
+
+For (2), enumerate all at most $2^{r-2m}$ valid colorings of $U$ (each leaf has at most $2$ available colors), leaving only $H$ with induced lists. Each connected component of $H$ is subcubic with at most $c$ degree-$3$ vertices, so Theorem~\ref{thm:width} solves each component independently in $\Ostar(3^{c/6})$ time, for a total of $\Ostar(J \cdot 2^{r-2m} \cdot 3^{c/6})$.
+\end{proof}
+
+\section{Exact Rational LP Certificate and Search-to-Decision}\label{sec:lp}
+
+Set the integer scaling factor $M = 131072 = 2^{17}$. For any positive rational $x$, an enclosure $\alpha \le M \log_2 x \le \beta$ with $\alpha, \beta \in \mathbb{Z}$ is certified by two exact integer comparisons between powers of $x$'s numerator/denominator and bit-shifts. Direct integer arithmetic (verified in \texttt{verify\_bounds.py} and Lean's \texttt{ColorBound.primitiveBounds}) establishes:
+\begin{align*}
+  207744 &\le M\log_2 3 \le 207745, &
+  58769 &\le M\log_2 L \le 58770,\\
+  -58862 &\le M\log_2 H_0 \le -58861, &
+  52535 &\le M\log_2 C \le 52536,
+\end{align*}
+where $L = 2729/2000$, $H_0 = 178/243$, and $C = 5281/4000$.
+
+Taking $M \log_2(\cdot)$ of the three terminal bounds in Propositions~\ref{prop:csp-term} and~\ref{prop:width-term} (suppressing additive constants), substituting the appropriate upper or lower enclosure according to the sign of each coefficient, and rounding every entry upward to $\mathbb{Z}$ yields the $3 \times 8$ integer cost matrix $B$ (ordered as CSP, unmatched leaves retained, unmatched leaves colored) on $x = (p,q,r,s,t,d,c,m)^{\mathsf{T}}$:
+
+\begin{table}[!htbp]
+\centering
+\caption{Integer majorizing cost matrix $B$ (scaled by $M = 131072$ in base-$2$ logarithms) for $x = (p,q,r,s,t,d,c,m)$.}
+\label{tab:cost-matrix}
+{\small\setlength{\tabcolsep}{5pt}
+\begin{tabular}{l *{8}{r}}
+\toprule
+Terminal Branch & $p$ & $q$ & $r$ & $s$ & $t$ & $d$ & $c$ & $m$ \\
+\midrule
+1.\ CSP & $207745$ & $131072$ & $0$ & $58770$ & $56037$ & $-2733$ & $-683$ & $0$ \\
+2.\ Width ($U$ retained) & $207745$ & $131072$ & $76607$ & $0$ & $34625$ & $30946$ & $0$ & $54534$ \\
+3.\ Width ($U$ colored) & $207745$ & $131072$ & $138430$ & $0$ & $0$ & $-3678$ & $34625$ & $-69114$ \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Let $A \in \mathbb{Z}^{7 \times 8}$ have rows corresponding to the seven structural inequalities in~\eqref{eq:struct1}--\eqref{eq:struct2} written in the form $Ax \le 0$:
+\[
+A = \begin{pmatrix}
+  0 & 0 & 0 & -1 & 0 & 1 & 0 & 0 \\
+  4 & 2 & -1 & 0 & 0 & 0 & 0 & 0 \\
+  0 & 0 & -2 & 1 & 0 & 0 & 0 & 0 \\
+  -8 & 0 & 0 & 0 & 0 & 1 & 0 & 0 \\
+  0 & 0 & 0 & -2 & 1 & -1 & 0 & 0 \\
+  0 & 0 & 0 & 0 & -1 & -1 & 1 & 0 \\
+  0 & 0 & -1 & 0 & 0 & 0 & 0 & 2
+\end{pmatrix},
+\qquad
+u = (1,1,1,1,1,0,0,0).
+\]
+
+\begin{theorem}[Exact Rational LP Dual Certificate]\label{thm:dual}
+For every nonnegative vector $x \in \mathbb{R}_{\ge 0}^8$ satisfying $Ax \le 0$ and $ux = n$,
+\[
+\min_{i \in \{1,2,3\}} (Bx)_i < 52535\, n \le (M \log_2 C)\, n.
+\]
+Consequently, the fastest of the three terminal algorithms runs in $\Ostar(C^n) = \Ostar(1.32025^n)$ time.
+\end{theorem}
+
+\begin{proof}
+Set common denominator $N = 35{,}109{,}561{,}378$ and exact nonnegative integer dual vectors:
+\begin{align*}
+  \eta &= (30{,}627{,}094{,}690,\; 2{,}505{,}509{,}209,\; 1{,}976{,}957{,}479),\\
+  \xi &= (32{,}070{,}392{,}505{,}062,\; 1{,}378{,}756{,}887{,}048{,}461,\; 0,\; 8{,}194{,}796{,}820{,}191,\\
+      &\qquad 6{,}170{,}953{,}701{,}966,\; 47{,}533{,}847{,}037{,}105,\; 0),\\
+  z &= 1{,}844{,}366{,}654{,}840{,}294.
+\end{align*}
+Direct exact integer arithmetic (verified in \texttt{verify\_bounds.py} and Lean's \texttt{ColorBound.dual}, \texttt{ColorBound.dualMargin}) confirms that $\sum_{i=1}^3 \eta_i = N$, $\eta \ge 0$, $\xi \ge 0$, and the exact vector identity
+\[
+\eta B = z u + \xi A
+\]
+holds in all $8$ columns. Multiplying on the right by $x \ge 0$ with $Ax \le 0$ and $ux = n$ yields
+\[
+N \min_{i \in \{1,2,3\}} (Bx)_i \le \eta B x = z(ux) + \xi(Ax) \le z n < 52535 N n,
+\]
+since $z = 1{,}844{,}366{,}654{,}840{,}294 < 1{,}844{,}480{,}807{,}001{,}830 = 52535 N$. Finally, $2^{52535} \cdot 4000^M \le 5281^M$ proves $52535 \le M \log_2 C$. Combining this with Lemma~\ref{lem:preproc-budget} completes the decision bound of Theorem~\ref{thm:main}.
+\end{proof}
+
+\begin{proposition}[Search-to-Decision Construction]\label{prop:search}
+Given a deterministic $\Ostar(C^n)$-time decision algorithm for $3$-Coloring, a proper $3$-coloring of any $3$-colorable $n$-vertex graph $G$ can be constructed deterministically in $\Ostar(C^n)$ time.
+\end{proposition}
+
+\begin{proof}
+First run the decision algorithm on $G$. If it accepts, add a fresh palette triangle $\{b_0, b_1, b_2\}$ to $G$. Because $\{b_0, b_1, b_2\}$ must receive three distinct colors, adding edges from a vertex $v \in V(G)$ to $\{b_0,b_1,b_2\} \setminus \{b_i\}$ forces $v$ to receive the same color as $b_i$. Iterate through $v \in V(G)$ one by one, testing $i \in \{0,1,2\}$ with the decision algorithm and committing to the first accepting choice. By feasibility of the preceding prefix, at least one choice succeeds at each step. This requires at most $3n + 1$ calls on graphs of at most $n + 3$ vertices, preserving $\Ostar(C^n)$.
+\end{proof}
+
+\subsection{Exact Comparison with the Prior Deterministic LP}
+
+To confirm that our improvement over Yamano and Shibuya~\cite{YamanoShibuya2026} is genuine rather than an artifact of rounding, \texttt{verify\_bounds.py} certifies the exact optimum of their deterministic LP (with packing exponent $19c/660$, $H_0 = 1$, Beigel--Eppstein's exact root $\Lambda \in (1.3644300, 1.3644302)$ of $x^5 = 2x + 2$, and additive $10^{-9}\ln 3$ on both width rows):
+\begin{itemize}
+  \item \textbf{Primal lower bound:} The feasible rational point $p = 24674/10^6$, $q = (1 - 37p)/3$, $r = 4p + 2q$, $d = s = 8p$, $t = 3s$, $m = r/2$, $c = d + t$ certifies $\exp(\mathrm{OPT}_{\mathrm{old}}) > 1.32034$.
+  \item \textbf{Dual upper bound and active basis:} An exact rational dual vector certifies $\exp(\mathrm{OPT}_{\mathrm{old}}) < 1.32035$, and an exact $9 \times 9$ rational inverse with Neumann-series perturbation radius $h \|y\|_\infty / (1-h)$ proves that all three cost rows and the five equalities $d=s$, $4p+2q=r$, $d=8p$, $t=2s+d$, $2m=r$ are tight at the unique optimum.
+\end{itemize}
+Thus our exact base $5281/4000 = 1.32025$ strictly beats the unrounded prior optimum $(1.32034, 1.32035)$ as well as the reported $1.3204$ (by $3/20000 = 0.00015$).
+
+\section{Deterministic Width Decomposition in $D_3/6 + O(1)$}\label{sec:width}
+
+A \emph{tree decomposition} of a graph $G$ is a tree $\mathcal{T}$ whose nodes $t$ are labeled with bags $B_t \subseteq V(G)$ such that every vertex appears in a nonempty connected subtree of $\mathcal{T}$ and every edge has both endpoints in some bag; its \emph{width} is $\max_t |B_t| - 1$. A \emph{path decomposition} is a tree decomposition whose underlying tree is a path. We give a self-contained deterministic construction proving $\tw(G) \le D_3(G)/6 + O(1)$, adapting the correlated-label cut sweep of~\cite{SparsePathwidth}.
+
+\begin{lemma}[Correlated Distance-Kernel Vectors]\label{lem:kernel}
+Let $H$ be a subcubic graph on $N$ vertices, $R_0 = 5000$, and $b = 12/17$. For each $v \in V(H)$, define $x^{(v)} \in \mathbb{R}^{V(H)}$ by $x^{(v)}_w = b^{\dist_H(v,w)}$ if $\dist_H(v,w) \le R_0$ and $0$ otherwise, and set $\hat{x}^{(v)} = x^{(v)} / \|x^{(v)}\|_2$. For every edge $uv \in E(H)$,
+\[
+\rho_{uv} \coloneqq \langle \hat{x}^{(u)}, \hat{x}^{(v)} \rangle > \frac{941}{1000} > \cos\!\left(\frac{\pi}{9}\right).
+\]
+Consequently, if $g \sim \mathcal{N}(0, I_N)$ is a standard Gaussian vector and $X_v = \langle \hat{x}^{(v)}, g \rangle$, then for every threshold $\tau \in \mathbb{R}$ and every edge $uv \in E(H)$,
+\[
+\Pr[(X_u \le \tau) \neq (X_v \le \tau)] \le \frac{\arccos(\rho_{uv})}{\pi} < \frac{1}{9}.
+\]
+\end{lemma}
+
+\begin{proof}
+For adjacent $u,v$, any vertex $w$ in the overlap of their radius-$R_0$ balls satisfies $|\dist_H(u,w) - \dist_H(v,w)| \le 1$, so the ratio of positive coordinates lies in $[b, 1/b]$ and hence $x^{(u)}_w x^{(v)}_w \ge \frac{b}{1+b^2}((x^{(u)}_w)^2 + (x^{(v)}_w)^2)$. Only vertices at exact distance $R_0$ from $u$ (at most $3 \cdot 2^{R_0 - 1}$ in a subcubic graph) can be absent from the overlap, contributing squared mass at most $\delta = \frac{3}{2}(288/289)^{R_0}$, while $\|x^{(u)}\|_2^2 \ge 1$. By AM--GM,
+\[
+\rho_{uv} \ge \frac{2b}{1+b^2}(1 - \delta) = \frac{408}{433}(1 - \delta) > \frac{941}{1000},
+\]
+and $8(941/1000)^3 - 6(941/1000) > 1$ implies $\arccos(941/1000) < \pi/9$ by the triple-angle identity $\cos(3\theta) = 4\cos^3\theta - 3\cos\theta$ (both checked by exact integer arithmetic in \texttt{ColorBound.widthConstants}).
+
+For $(X_u, X_v)$, rotational invariance gives $\Pr[(X_u \le 0) \neq (X_v \le 0)] = \arccos(\rho_{uv})/\pi$. For general $\tau \in \mathbb{R}$, the orthogonal combinations $(X_u + X_v)/2$ and $(X_u - X_v)/2$ are independent centered normals; conditional on $(X_u - X_v)/2$, disagreement requires $(X_u + X_v)/2$ to fall in an interval of fixed length centered at $\tau$, whose Gaussian probability is maximized at $\tau = 0$ by unimodality and symmetry.
+\end{proof}
+
+\begin{lemma}[Deterministic Subcubic Cutwidth Bound]\label{lem:det-cut}
+There is a deterministic polynomial-time algorithm that, given any subcubic graph $H$ on $N$ vertices, computes a linear ordering of $V(H)$ whose maximum prefix cut is at most $N/6 + O(1)$, yielding a path decomposition of width at most $N/6 + O(1)$.
+\end{lemma}
+
+\begin{proof}
+Choose rational $a \in (\arccos(941/1000)/\pi, 1/9)$ and rational $b_0 > 0$ such that $3a/2 + 3b_0 < 1/6$. Choose finitely many rational thresholds partitioning $\mathbb{R}$ into bins each of standard normal probability strictly below $b_0$. Replacing each independent standard normal coordinate $g_w$ by a uniform draw from a finite rational quantile table of size $2^j$ (rounding midpoint quantiles to multiples of $2^{-j}$) converges coordinatewise almost surely as $j \to \infty$, so all fixed-threshold indicators on the finitely many isomorphism types of subcubic radius-$R_0$ balls and adjacent ball unions converge in probability. Thus a fixed universal rational table exists (and is found in $O(1)$ time independent of $N$ by enumerating tables and verifying the local inequalities exactly via squaring) with edge-crossing probability at most $a$ at every threshold and bin probability at most $b_0$ for every vertex.
+
+Under independent uniform table entries, each threshold crossing count $Q$ and each bin count $Q$ is a sum of $O(N)$ local $0$--$1$ functions whose supports overlap only $O(1)$ others; hence $\Var(Q) = O(N)$. Using the method of conditional expectations, deterministically fix the table entries one vertex at a time to minimize $\E[\sum_Q (Q - \mu_Q)^2]$ (where $\mu_Q$ denotes the initial unconditional mean). Expanding the squares reduces each conditional expectation to a polynomial-time sum over constant-size subsets of unfixed coordinates. At termination, every count deviates from its mean by $O(\sqrt{N})$.
+
+Order $V(H)$ by bin (breaking ties arbitrarily). Since $H$ has at most $3N/2$ edges, any prefix ending inside a bin cuts at most the crossing count at the preceding threshold plus $3$ times the current bin size:
+\[
+\left(\frac{3a}{2} + 3b_0\right) N + O(\sqrt{N}) \le \frac{N}{6} + O(1),
+\]
+using $3a/2 + 3b_0 < 1/6$ and $\max_{N \ge 0}(K\sqrt{N} - \eta N) = O(1)$. Taking the bag at each vertex introduction to consist of the new vertex and all earlier vertices with a neighbor yet to be introduced gives a path decomposition of width at most the maximum prefix cut.
+\end{proof}
+
+\begin{theorem}[Constructive $D_3/6 + O(1)$ Treewidth and List-Coloring DP]\label{thm:width}
+For every graph $G'$ with $D_3 = \sum_{v \in V(G')} [\degG_{G'}(v)-2]_+$, a tree decomposition of $G'$ of width at most $D_3/6 + O(1)$ can be constructed deterministically in polynomial time. Consequently, list-$3$-coloring on $G'$ is decidable deterministically in $\Ostar(3^{D_3/6})$ time.
+\end{theorem}
+
+\begin{proof}
+Split each vertex of degree $k > 3$ into a path of $k-2$ degree-$3$ vertices, distributing the $k$ original incidences with $2$ at each end and $1$ at each internal path vertex. The resulting subcubic graph has exactly $D_3$ degree-$3$ vertices. Iteratively peel vertices of degree at most $1$, and suppress maximal degree-$2$ chains between branching vertices to obtain a simple core on at most $D_3$ vertices (pure cycle components have treewidth $2$). Apply Lemma~\ref{lem:det-cut} to the core to obtain a decomposition of width at most $D_3/6 + O(1)$. Restore each suppressed chain with endpoints $u,v$ (or $u$ for a loop) by attaching a path of bags of size at most $4$ to a core bag containing $\{u,v\}$, restore peeled vertices in reverse order via bags of size at most $2$, join components arbitrarily, and finally contract each splitting path back to its original vertex in every bag. Adjacent path vertices had intersecting bag subtrees, so contraction preserves connectedness and does not increase bag sizes.
+
+Given a rooted tree decomposition of width $w$ and color lists of size at most $3$, standard bottom-up dynamic programming maintains one Boolean per proper assignment to each bag (projecting child tables onto bag intersections once per tree edge), deciding list-$3$-colorability in $\Ostar(3^{w+1}) = \Ostar(3^{D_3/6})$ time.
+\end{proof}
+
+\section{A Self-Contained $(3,2)$-CSP Solver in $\Ostar(1.3645^n)$}\label{sec:csp}
+
+A \emph{binary-constraint instance} consists of variables with finite domains of size at most $4$ (at most $3$ on input) and simple undirected conflict edges between \emph{literals} (variable-value pairs) of distinct variables. A solution selects one literal per variable with no conflict edge between selected literals.
+
+\paragraph{Measure and scaling.} Assign weight $0, 21, 40$ to variables of domain size at most $2$, $3$, and $4$, respectively. Write $W_3 = 21$, $W_4 = 40$ for selecting a variable, and $\ell_3 = 21$, $\ell_4 = 19$ for forbidding a single value of a $3$- or $4$-valued variable. Set $\theta = 25372737/25000000$. Because $\theta^{21} \le 2729/2000 = L$ (verified in \texttt{ColorBound.cspFactor}), an input instance on $N_3$ ternary variables has initial measure $21 N_3$, so proving $\sum_i \theta^{-\Delta_i} \le 1$ for every branching vector $(\Delta_1, \dots, \Delta_k)$ establishes running time $\Ostar(\theta^{21 N_3}) = \Ostar(L^{N_3})$.
+
+\paragraph{Simplifications (applied exhaustively before branching).}
+\begin{enumerate}
+  \item \emph{Empty/Unit:} Reject an empty domain; fix a singleton domain and forbid its literal neighbors.
+  \item \emph{Binary projection:} For a $2$-valued variable with values $a,b$, delete the variable and add a conflict edge between every $x \in N(a)$ and $y \in N(b)$ (forbidding $x$ if $x=y$). This preserves satisfiability exactly (formalized in \texttt{RuleAudit.projectedSolution}) and reduces the variable count at zero measure increase.
+  \item \emph{Arc ban \& domination:} Forbid any literal conflicting with an entire other domain, or any literal $A$ whose conflict neighborhood contains $N(B)$ for another value $B$ of the same variable.
+  \item \emph{Free local tuple:} If some set of at most $3$ variables admits a compatible tuple whose literals have no conflict outside the set, fix it (this covers unconstrained literals).
+\end{enumerate}
+
+\paragraph{Case analysis.} Each rule below applies only when all earlier rules are exhausted; all drops are lower bounds on measure removed (deferring projection until after explicit restrictions).
+
+\begin{itemize}
+  \item \textbf{Degree one.} Let $A$ have sole neighbor $B$.
+    \begin{itemize}
+      \item If $\degG(B) = 1$: every solution may be recolored to use exactly one of $A,B$. If arities are $(3,3)$, merge the two variables into a single $4$-valued variable encoding the four pairs $(A,b_1),(A,b_2),(a_1,B),(a_2,B)$ with inherited outside conflicts (drop $42 - 40 = 2$). Otherwise branch on selecting $A$ or selecting $B$: drops $(W_a+\ell_b, W_b+\ell_a)$.
+      \item If $\degG(B) \ge 2$: $B$ has a neighbor outside $A$'s variable (otherwise that neighbor is dominated by $A$). Branch on selecting $B$, or forbidding $B$ and safely selecting $A$: drops $(W_b+\ell_a+19, \ell_b+W_a)$.
+    \end{itemize}
+
+  \item \textbf{Multiple adjacency and implications.} If $A$ conflicts with all but one value $B$ of another variable, write $A \to B$.
+    \begin{itemize}
+      \item If some implication target $B$ has no outgoing implication, $B$ has at least $2$ conflicts (losing $\ge 38$ on two variables, or $40$ on one $4$-valued variable). Branch on selecting $B$, or forbidding $B$ (forcing $A$ forbidden): drops $(W_b+38, \ell_b+19)$.
+      \item Otherwise follow implications to a directed cycle. Its literals are either all selected or all forbidden. If inconsistent or containing two values of one variable, forbid one; if it has no outside conflict, fix it; else branch on selecting all or forbidding all: drops at least $(W_a+W_b+19, \ell_a+\ell_b)$.
+      \item With no implications left, any multiple adjacency hits exactly $2$ values of a $4$-valued variable. Restrict that domain to the hit pair (forbidding the attacker) or its complement: drops $(59, 40)$.
+    \end{itemize}
+    Henceforth all neighbors of every literal belong to distinct variables.
+
+  \item \textbf{High degree and mixed edges.} A $4$-valued literal of degree $\ge 3$ branches select/forbid with drops $(97,19)$; a $3$-valued literal of degree $\ge 4$ gives $(97,21)$. Now all literal degrees are $2$ or $3$, and degree-$3$ literals are $3$-valued.
+
+    Take a degree-$3$ literal $A$ adjacent to a degree-$2$ literal $B$ (prioritizing $4$-valued $B$), and let $C'$ be the other neighbor of $B$.
+    \begin{itemize}
+      \item \emph{Nontriangle ($C' \notin N(A)$):} Branch into: (i) select $A$, (ii) forbid $A,C'$ and select $B$, (iii) forbid $A$ and select $C'$. In child (iii), $C'$'s second neighbor either hits a fresh variable ($\ge 19$ extra) or hits another value of $A$'s variable, forcing $A$'s third value; its neighbors then either hit outside the triple ($\ge 19$), force a second loss on $B$ ($\ge 21$ if $b=4$, or force $B$'s third value, which either contradicts, hits outside for $\ge 19$, or triggers the free-tuple rule). Conservative vectors: $(78,80,80)$ for $b=4$; $(84,63,82)$ for $b=3,c'=3$; $(84,61,101)$ for $b=3,c'=4$.
+      \item \emph{Triangle ($C' \in N(A)$):} Branch on selecting each of $A,B,C'$. For $b=4,c'=4$: $(78,80,80)$. For $b=4,c'=3$: $(80,82,80)$ if $\degG(C')=3$; if $\degG(C')=2$ and $A$'s third neighbor $X$ has arity $3$, $(82,82,61)$; if $X$ has arity $4$, pivot to $(A,X)$ (guaranteed nontriangle since $B,C'$ have exhausted degrees). For $b=3,c'=3$: $(84,63,84)$ if $\degG(C')=3$; if $\degG(C')=2$, branch on selecting $A$ vs.\ forbidding $A$ and merging the isolated edge $BC'$: $(84,23)$.
+    \end{itemize}
+
+  \item \textbf{Cubic literal components.} All remaining connected components are $2$-regular or $3$-regular, and every cubic literal is $3$-valued. If any variable has $\ge 2$ cubic literals, branch on its three values: drops $(84,84,59)$. Thus all cubic literals belong to distinct variables.
+
+    Defer $K_4$ components to terminal matching. Any larger cubic component has nonadjacent literals $A,E$ at distance $2$ with common neighbor $B$; let $U$ be the third neighbor of $B$.
+    \begin{itemize}
+      \item If $N(A) = N(E)$: branch on selecting $\{A,E\}$ vs.\ forbidding $E$: drops $(105,21)$.
+      \item If $U \notin N(A)$ or $U \notin N(E)$: branch on selecting $E$ (drop $84$) vs.\ forbidding $E$ (drop $21$) followed by the mixed-path or triangle split on $(A,B,U)$ (additional drops $(84,63,84)$), yielding combined vector $(84,105,84,105)$.
+      \item \emph{Diamond case ($U \in N(A) \cap N(E)$):} Let $D,X$ be the third neighbors of $A,E$ ($D \neq X$). Branch into $4$ children: (i) forbid $A,E$ and merge the isolated edge $BU$ (drop $44$); (ii) select $A,E$ (forbids $B,U,D,X$, drop $126$); (iii) select $A,X$ (drop $\ge 147$, as $X$ cannot touch $B,U$ and has at least one neighbor outside $\{E,D\}$); (iv) select $E,D$ (symmetric, drop $\ge 147$). Any solution selecting only $A$ among $\{A,E\}$ either uses $X$ (child iii) or can be recolored to also use $E$ (child ii). This gives $(44,126,147,147)$ and avoids the invalid $(1,6,7)$ recurrence of the 2000 preprint~\cite{BeigelEppstein2005} (where $x^{-1}+x^{-6}+x^{-7} > 1$ at $x=1.3645$).
+    \end{itemize}
+
+  \item \textbf{Cycle components.} Defer triangles ($C_3$) to terminal matching. Any three consecutive literals on a cycle belong to distinct variables.
+    \begin{itemize}
+      \item If two literals at distance $3$ share a variable, branch on selecting either middle literal: drops $(59,59)$.
+      \item If five consecutive literals $(V,B,C',D,E)$ have distinct variables (reversing if only $E$ is $4$-valued), branch on selecting $B$, selecting $C'$, or selecting $\{V,D\}$: drops $(W_b+\ell_v+\ell_{c'}, W_{c'}+\ell_b+\ell_d, W_v+W_d+\ell_b+\ell_{c'}+\ell_e)$ ($31$ arity patterns).
+      \item Otherwise the variable sequence has period $4$ and length $4j$ ($1 \le j \le 4$). For $j=1$ ($C_4$), select either opposite pair: drops $(80,80)$. For $j \ge 3$, positions $0,2,5,7$ form an independent set covering all $4$ variables; fix them all. For $j=2$ ($C_8$), every subset of at most $3$ of the $4$ variables is realizable (positions $0,2,5$ cover $3$ distinct residues), while any $4$-element independent set of $C_8$ alternates and uses only $2$ residues; defer $C_8$ with capacity $3$ (formalized in \texttt{RuleAudit.cycle8Capacity}).
+    \end{itemize}
+
+  \item \textbf{Terminal slot matching.} Each deferred component ($K_3$, $K_4$, $C_8$) has capacity $1, 1, 3$ respectively and no cross-component conflicts. Satisfiability is equivalent to a variable-covering matching in the bipartite graph connecting each remaining variable to the slots of components in which it appears, decidable in polynomial time via augmenting paths.
+\end{itemize}
+
+\begin{theorem}[Self-Contained $(3,2)$-CSP Bound]\label{thm:csp}
+The algorithm above decides any binary-constraint instance on $N_3$ ternary variables deterministically in $\Ostar((2729/2000)^{N_3}) = \Ostar(1.3645^{N_3})$ time.
+\end{theorem}
+
+\begin{proof}
+Every rule preserves satisfiability, strictly reduces the positive integer measure on every recursive child, and runs in polynomial time per node. Enumerating all $43$ distinct sorted branching vectors above, exact integer arithmetic in \texttt{verify\_bounds.py} and Lean's \texttt{ColorBound.cspBudgets} certifies $\sum_i \theta^{-\Delta_i} < 99997/100000 < 1$ for every vector with $\theta = 25372737/25000000$ and $\theta^{21} \le 2729/2000$.
+\end{proof}
+
+\section{Machine Verification and Reproducibility}\label{sec:verification}
+
+The proof was developed and audited with exact symbolic verification and interactive theorem proving. All verification artifacts are publicly available at [https://github.com/kou1353/three-coloring-bound].
+
+\begin{table}[!htbp]
+\centering
+\caption{Summary of exact rational, adversarial, and Lean~4.24.0 verification checks.}
+\label{tab:verification}
+\begin{tabularx}{\linewidth}{l X}
+\toprule
+Verification Layer & Scope and Outcome \\
+\midrule
+Exact rational certificates (\texttt{verify\_bounds.py}) & All $8/8$ LP dual column identities ($z/N < 52535$), base margin $3/20000$, all $43$ CSP branching budgets ($< 99997/100000$), preprocessing budgets, cut-sweep constants, and exact prior-LP comparison ($1.32034 < \exp(\mathrm{OPT}_{\mathrm{old}}) < 1.32035$) pass with zero floating-point operations. \\
+Exhaustive \& adversarial tests (\texttt{verify\_bounds.py}) & Passed on all $33{,}868$ labeled simple graphs through $n=6$, $12$ targeted $16$-vertex two-star instances across all $3$ terminal routes, $4{,}728$ recursive CSP instances covering all $26$ rule labels, $36{,}864$ binary-projection boundary checks, $29{,}511$ cycle-extension strings, $2{,}317$ mixed-branch collision patterns, and $1{,}824$ cubic CSP witnesses. \\
+Lean~4.24.0 formalization (\texttt{RuleAudit}, \texttt{MatchedRoots}, \texttt{ColorBound}) & Clean \texttt{lake build} passed. All $36$ theorems checked via \texttt{\#print axioms} with zero \texttt{sorry} and only standard axioms (\texttt{propext}, \texttt{Quot.sound}, \texttt{Classical.choice}). \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{thebibliography}{9}
+
+\bibitem{BeigelEppstein2005}
+R.~Beigel and D.~Eppstein.
+\newblock 3-coloring in time $O(1.3289^n)$.
+\newblock \emph{Journal of Algorithms}, 54(2):168--204, 2005.
+\newblock Preprint: \url{https://arxiv.org/abs/cs/0006046}.
+
+\bibitem{Meijer2023}
+L.~Meijer.
+\newblock 3-coloring in time $O(1.3217^n)$.
+\newblock \emph{arXiv preprint}, 2023.
+\newblock \url{https://arxiv.org/abs/2302.13644}.
+
+\bibitem{Schiermeyer1993}
+I.~Schiermeyer.
+\newblock Deciding 3-colourability in less than $O(1.415^n)$ steps.
+\newblock In \emph{Graph-Theoretic Concepts in Computer Science (WG 1993)}, LNCS 790, pp.~177--188. Springer, 1994.
+
+\bibitem{SparsePathwidth}
+S.~Gaspers et al.
+\newblock Sparse pathwidth: short cut-sweep proof.
+\newblock Manuscript. [https://serggasp.github.io/pathwidth-site/papers/sparse-pathwidth/03-warmup.html].
+
+\bibitem{YamanoShibuya2026}
+R.~Yamano and T.~Shibuya.
+\newblock Faster exact algorithms for 3- and 4-coloring: deterministic improvements and further randomized speedups.
+\newblock \emph{arXiv preprint}, November 2026.
+\newblock \url{https://arxiv.org/abs/2611.03115v1}.
+
+\end{thebibliography}
+
+\end{document}
